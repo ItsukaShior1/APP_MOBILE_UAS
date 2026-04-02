@@ -1,4 +1,5 @@
 class DosenModel {
+  final int id;
   final String nama;
   final String nip;
   final String email;
@@ -6,6 +7,7 @@ class DosenModel {
   final AddressModel? address;
 
   DosenModel({
+    required this.id,
     required this.nama,
     required this.nip,
     required this.email,
@@ -15,10 +17,11 @@ class DosenModel {
 
   factory DosenModel.fromJson(Map<String, dynamic> json) {
     return DosenModel(
-      nama: json['nama'] ?? '',
-      nip: json['nip'] ?? '',
+      id: json['id'] ?? 0,
+      nama: json['name'] ?? json['nama'] ?? '',
+      nip: json['username'] ?? json['nip'] ?? '',
       email: json['email'] ?? '',
-      jurusan: json['jurusan'] ?? '',
+      jurusan: json['company']?['name'] ?? json['jurusan'] ?? '',
       address: json['address'] != null
           ? AddressModel.fromJson(Map<String, dynamic>.from(json['address']))
           : null,
@@ -27,6 +30,7 @@ class DosenModel {
 
   Map<String, dynamic> toJson() {
     final Map<String, dynamic> map = {
+      'id': id,
       'nama': nama,
       'nip': nip,
       'email': email,

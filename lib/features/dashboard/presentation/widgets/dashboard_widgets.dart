@@ -161,7 +161,6 @@ class _ModernStatCardState extends State<ModernStatCard>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
-  bool _isPressed = false;
 
   @override
   void initState() {
@@ -183,18 +182,15 @@ class _ModernStatCardState extends State<ModernStatCard>
   }
 
   void _onTapDown(_) {
-    setState(() => _isPressed = true);
     _controller.forward();
   }
 
   void _onTapUp(_) {
-    setState(() => _isPressed = false);
     _controller.reverse();
     widget.onTap?.call();
   }
 
   void _onTapCancel() {
-    setState(() => _isPressed = false);
     _controller.reverse();
   }
 

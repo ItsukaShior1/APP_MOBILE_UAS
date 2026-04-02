@@ -1,30 +1,23 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
+import 'package:flutter_application_tess/core/network/dio_client.dart';
 
 import '../models/dosen_model.dart';
 
 class DosenRepository {
-  /// Mendapatkan daftar dosen dari API
-  Future<List<DosenModel>> getDosenList() async {
-    final uri = Uri.parse('https://jsonplaceholder.typicode.com/users');
-    final response = await http.get(uri, headers: {'Accept': 'application/json'});
+  final DioClient _dioClient;
 
-    if (response.statusCode == 200) {
-      final List<dynamic> data = jsonDecode(response.body);
-      return data.map<DosenModel>((json) {
-        // pass address through so DosenModel can parse it
-        final mapped = {
-          'nama': json['name'] ?? '',
-          'nip': json['username'] ?? '',
-          'email': json['email'] ?? '',
-          'jurusan': json['company']?['name'] ?? '',
-          'address': json['address'] ?? <String, dynamic>{},
-        };
-        return DosenModel.fromJson(mapped);
-      }).toList();
-    } else {
-      throw Exception('Gagal memuat data dosen: ${response.statusCode}');
+  DosenRepository(DioClient dioClient) : _dioClient = dioClient;
+
+  /// get data daftar dosen
+  Future<List<DosenModel>> getDosenList() async {
+    try {
+      final Response response = await _dioClient.dio.get('/users');
+      final List<dynamic> data = response.data;
+      return data.map((json) => DosenModel.fromJson(json)).toList();
+    } on DioException catch (e) {
+      throw Exception(
+        'Gagal memuat data dosen: ${e.response?.statusCode} - ${e.message}',
+      );
     }
   }
 }
