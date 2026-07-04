@@ -1,0 +1,525 @@
+import 'package:flutter/material.dart';
+import 'dart:convert';
+import 'dart:typed_data';
+import '../utils/constants.dart';
+import '../models/models.dart';
+import '../utils/app_utils.dart';
+import '../main.dart';
+
+class CustomButton extends StatelessWidget {
+  final String text;
+  final VoidCallback onPressed;
+  final bool isLoading;
+  final bool isOutlined;
+
+  const CustomButton({
+    Key? key,
+    required this.text,
+    required this.onPressed,
+    this.isLoading = false,
+    this.isOutlined = false,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    if (isOutlined) {
+      return OutlinedButton(
+        onPressed: isLoading ? null : onPressed,
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(
+            horizontal: kDefaultPadding,
+            vertical: 12,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(kDefaultBorderRadius),
+          ),
+          side: const BorderSide(color: kPrimaryColor),
+        ),
+        child: isLoading
+            ? const SizedBox(
+                height: 20,
+                width: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                ),
+              )
+            : Text(
+                text,
+                style: const TextStyle(
+                  color: kPrimaryColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+      );
+    }
+
+    return ElevatedButton(
+      onPressed: isLoading ? null : onPressed,
+      child: isLoading
+          ? const SizedBox(
+              height: 20,
+              width: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation(Colors.white),
+              ),
+            )
+          : Text(text),
+    );
+  }
+}
+
+class CustomTextField extends StatefulWidget {
+  final String label;
+  final String hint;
+  final TextEditingController controller;
+  final TextInputType inputType;
+  final bool isPassword;
+  final String? Function(String?)? validator;
+  final int maxLines;
+
+  const CustomTextField({
+    Key? key,
+    required this.label,
+    required this.hint,
+    required this.controller,
+    this.inputType = TextInputType.text,
+    this.isPassword = false,
+    this.validator,
+    this.maxLines = 1,
+  }) : super(key: key);
+
+  @override
+  State<CustomTextField> createState() => _CustomTextFieldState();
+}
+
+class _CustomTextFieldState extends State<CustomTextField> {
+  late bool _obscureText;
+
+  @override
+  void initState() {
+    super.initState();
+    _obscureText = widget.isPassword;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          widget.label,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: kSmallPadding),
+        TextFormField(
+          controller: widget.controller,
+          keyboardType: widget.inputType,
+          obscureText: _obscureText,
+          maxLines: widget.isPassword ? 1 : widget.maxLines,
+          validator: widget.validator,
+          decoration: InputDecoration(
+            hintText: widget.hint,
+            suffixIcon: widget.isPassword
+                ? GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _obscureText = !_obscureText;
+                      });
+                    },
+                    child: Icon(
+                      _obscureText ? Icons.visibility : Icons.visibility_off,
+                      color: kTextLightColor,
+                    ),
+                  )
+                : null,
+          ),
+        ),
+        const SizedBox(height: kDefaultPadding),
+      ],
+    );
+  }
+}
+
+class TicketCard extends StatelessWidget {
+  final Ticket ticket;
+  final VoidCallback onTap;
+  final String? createdByName;
+  final String? assignedToName;
+
+  const TicketCard({
+    Key? key,
+    required this.ticket,
+    required this.onTap,
+    this.createdByName,
+    this.assignedToName,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: kDefaultPadding, vertical: 8),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(kDefaultPadding),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      ticket.title,
+                      style: Theme.of(context).textTheme.titleMedium,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppUtils.getStatusColor(ticket.status)
+                          .withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(kSmallBorderRadius),
+                    ),
+                    child: Text(
+                      AppUtils.getStatusLabel(ticket.status),
+                      style: TextStyle(
+                        color: AppUtils.getStatusColor(ticket.status),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                ticket.description,
+                style: Theme.of(context).textTheme.bodyMedium,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Chip(
+                    label: Text(
+                      AppUtils.getPriorityLabel(ticket.priority),
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    backgroundColor:
+                        AppUtils.getPriorityColor(ticket.priority).withOpacity(0.1),
+                    labelStyle: TextStyle(
+                      color: AppUtils.getPriorityColor(ticket.priority),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    AppUtils.formatDate(ticket.createdAt),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class StatisticCard extends StatelessWidget {
+  final String label;
+  final int value;
+  final Color color;
+  final IconData icon;
+
+  const StatisticCard({
+    Key? key,
+    required this.label,
+    required this.value,
+    required this.color,
+    required this.icon,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(kDefaultPadding),
+        child: Column(
+          children: [
+            Icon(icon, color: color, size: 32),
+            const SizedBox(height: 8),
+            Text(
+              value.toString(),
+              style: Theme.of(context).textTheme.displaySmall,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class CommentItem extends StatelessWidget {
+  final Comment comment;
+
+  const CommentItem({
+    Key? key,
+    required this.comment,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                comment.userName,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              Text(
+                AppUtils.formatDate(comment.createdAt),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(kSmallPadding),
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.light
+                  ? kPrimaryLightColor
+                  : kPrimaryColor.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(kSmallBorderRadius),
+            ),
+            child: Text(
+              comment.content,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class LoadingWidget extends StatelessWidget {
+  final String message;
+
+  const LoadingWidget({
+    Key? key,
+    this.message = 'Loading...',
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const CircularProgressIndicator(),
+          const SizedBox(height: 16),
+          Text(message),
+        ],
+      ),
+    );
+  }
+}
+
+class EmptyStateWidget extends StatelessWidget {
+  final String message;
+  final IconData icon;
+  final VoidCallback? onRetry;
+
+  const EmptyStateWidget({
+    Key? key,
+    required this.message,
+    this.icon = Icons.inbox,
+    this.onRetry,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            icon,
+            size: 64,
+            color: kTextLightColor,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            message,
+            style: Theme.of(context).textTheme.bodyLarge,
+            textAlign: TextAlign.center,
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: 24),
+            CustomButton(
+              text: 'Coba Lagi',
+              onPressed: onRetry!,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class ThemeToggleButton extends StatelessWidget {
+  const ThemeToggleButton({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeNotifier,
+      builder: (context, themeMode, _) {
+        final isDarkMode = themeMode == ThemeMode.dark;
+        return IconButton(
+          icon: Icon(
+            isDarkMode ? Icons.light_mode : Icons.dark_mode,
+          ),
+          onPressed: () {
+            themeNotifier.value = isDarkMode
+                ? ThemeMode.light
+                : ThemeMode.dark;
+          },
+          tooltip: isDarkMode ? 'Mode Terang' : 'Mode Gelap',
+        );
+      },
+    );
+  }
+}
+
+class AttachmentViewer extends StatelessWidget {
+  final List<String>? attachments;
+
+  const AttachmentViewer({
+    Key? key,
+    this.attachments,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    if (attachments == null || attachments!.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: kLargePadding),
+        Text(
+          'Lampiran (${attachments!.length})',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: kDefaultPadding),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            crossAxisSpacing: kSmallPadding,
+            mainAxisSpacing: kSmallPadding,
+          ),
+          itemCount: attachments!.length,
+          itemBuilder: (context, index) {
+            final attachment = attachments![index];
+            
+            try {
+              // Parse "filename:base64data" format
+              final parts = attachment.split(':');
+              if (parts.length == 2) {
+                final fileName = parts[0];
+                final base64String = parts[1];
+                final Uint8List imageBytes = base64Decode(base64String);
+
+                return GestureDetector(
+                  onTap: () {
+                    _showImagePreview(context, imageBytes, fileName);
+                  },
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(kSmallBorderRadius),
+                      image: DecorationImage(
+                        image: MemoryImage(imageBytes),
+                        fit: BoxFit.cover,
+                      ),
+                      border: Border.all(
+                        color: kBorderColor,
+                        width: 1,
+                      ),
+                    ),
+                  ),
+                );
+              }
+            } catch (e) {
+              // Error parsing attachment
+            }
+
+            return Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(kSmallBorderRadius),
+                color: kPrimaryLightColor,
+                border: Border.all(
+                  color: kBorderColor,
+                  width: 1,
+                ),
+              ),
+              child: const Center(
+                child: Icon(
+                  Icons.image_not_supported,
+                  color: kPrimaryColor,
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  void _showImagePreview(BuildContext context, Uint8List imageBytes, String fileName) {
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppBar(
+              title: Text(fileName),
+              automaticallyImplyLeading: true,
+            ),
+            Expanded(
+              child: Image.memory(imageBytes, fit: BoxFit.contain),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
