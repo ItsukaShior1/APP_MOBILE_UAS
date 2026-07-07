@@ -1,159 +1,91 @@
 import 'package:flutter/material.dart';
 import '../utils/constants.dart';
 import '../models/models.dart';
-import '../services/ticket_service.dart';
-import '../services/auth_service.dart';
+import '../services/supabase_ticket_service.dart';
 import '../widgets/custom_widgets.dart';
 import '../utils/app_utils.dart';
+import 'admin_ticket_detail_screen.dart';
 
 class AdminTicketsScreen extends StatefulWidget {
   final User user;
 
-  const AdminTicketsScreen({
-    Key? key,
-    required this.user,
-  }) : super(key: key);
+  const AdminTicketsScreen({super.key, required this.user});
 
   @override
   State<AdminTicketsScreen> createState() => _AdminTicketsScreenState();
 }
 
 class _AdminTicketsScreenState extends State<AdminTicketsScreen> {
-  late Future<List<Ticket>> _ticketsFuture;
-  TicketStatus? _selectedStatus;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshTickets();
-  }
-
-  void _refreshTickets() {
-    _ticketsFuture = TicketService.getAllTickets();
-  }
-
-  List<Ticket> _filterTickets(List<Ticket> tickets) {
-    if (_selectedStatus == null) {
-      return tickets;
-    }
-    return tickets.where((t) => t.status == _selectedStatus).toList();
-  }
+  final _ticketService = SupabaseTicketService();
+  TicketStatus? _filter;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Manajemen Tiket'),
+        title: const Text('Semua Tiket'),
         elevation: 0,
       ),
       body: Column(
         children: [
-          // Filter options
-          Padding(
-            padding: const EdgeInsets.all(kDefaultPadding),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  FilterChip(
-                    label: const Text('Semua'),
-                    selected: _selectedStatus == null,
-                    onSelected: (selected) {
-                      setState(() {
-                        _selectedStatus = null;
-                      });
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  FilterChip(
-                    label: const Text('Buka'),
-                    selected: _selectedStatus == TicketStatus.open,
-                    onSelected: (selected) {
-                      setState(() {
-                        _selectedStatus =
-                            selected ? TicketStatus.open : null;
-                      });
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  FilterChip(
-                    label: const Text('Diproses'),
-                    selected: _selectedStatus == TicketStatus.inProgress,
-                    onSelected: (selected) {
-                      setState(() {
-                        _selectedStatus = selected
-                            ? TicketStatus.inProgress
-                            : null;
-                      });
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  FilterChip(
-                    label: const Text('Selesai'),
-                    selected: _selectedStatus == TicketStatus.resolved,
-                    onSelected: (selected) {
-                      setState(() {
-                        _selectedStatus = selected
-                            ? TicketStatus.resolved
-                            : null;
-                      });
-                    },
-                  ),
-                ],
-              ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(
+              horizontal: kDefaultPadding,
+              vertical: 8,
+            ),
+            child: Row(
+              children: [
+                _filterChip(null, 'Semua'),
+                _filterChip(TicketStatus.open, 'Buka'),
+                _filterChip(TicketStatus.assigned, 'Ditugaskan'),
+                _filterChip(TicketStatus.inProgress, 'Dikerjakan'),
+                _filterChip(TicketStatus.closed, 'Selesai'),
+              ],
             ),
           ),
           Expanded(
             child: FutureBuilder<List<Ticket>>(
-              future: _ticketsFuture,
+              future: _ticketService.getAllTickets(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const LoadingWidget();
                 }
-
-                if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                  return const EmptyStateWidget(
-                    message: 'Tidak ada tiket',
-                    icon: Icons.inbox,
-                  );
-                }
-
-                final tickets = _filterTickets(snapshot.data!);
+                final allTickets = snapshot.data ?? [];
+                final tickets = _filter == null
+                    ? allTickets
+                    : allTickets.where((t) => t.status == _filter).toList();
 
                 if (tickets.isEmpty) {
-                  return const EmptyStateWidget(
-                    message: 'Tidak ada tiket dengan filter ini',
-                    icon: Icons.filter_list,
+                  return EmptyStateWidget(
+                    message: _filter == null
+                        ? 'Belum ada tiket dalam sistem'
+                        : 'Tidak ada tiket dengan status ${AppUtils.getStatusLabel(_filter!)}',
+                    icon: Icons.inbox,
                   );
                 }
 
                 return RefreshIndicator(
                   onRefresh: () async {
-                    _refreshTickets();
                     setState(() {});
                   },
                   child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     itemCount: tickets.length,
                     itemBuilder: (context, index) {
                       final ticket = tickets[index];
-                      final createdBy =
-                          AuthService.getUserById(ticket.createdById);
-                      final assignedTo = ticket.assignedTo != null
-                          ? AuthService.getUserById(ticket.assignedTo!)
-                          : null;
-
                       return TicketCard(
                         ticket: ticket,
-                        createdByName: createdBy?.name,
-                        assignedToName: assignedTo?.name,
-                        onTap: () {
-                          Navigator.of(context).pushNamed(
-                            '/admin-ticket-detail',
-                            arguments: {
-                              'ticket': ticket,
-                              'user': widget.user,
-                            },
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (context) => AdminTicketDetailScreen(
+                                ticket: ticket,
+                                user: widget.user,
+                              ),
+                            ),
                           );
+                          if (mounted) setState(() {});
                         },
                       );
                     },
@@ -163,6 +95,27 @@ class _AdminTicketsScreenState extends State<AdminTicketsScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _filterChip(TicketStatus? status, String label) {
+    final isSelected = _filter == status;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: FilterChip(
+        label: Text(label),
+        selected: isSelected,
+        onSelected: (val) {
+          setState(() {
+            _filter = val ? status : null;
+          });
+        },
+        selectedColor: kPrimaryColor,
+        labelStyle: TextStyle(
+          color: isSelected ? Colors.white : kTextDarkColor,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }

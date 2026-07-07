@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
-import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import '../utils/constants.dart';
 import '../models/models.dart';
-import '../services/ticket_service.dart';
+import '../services/supabase_ticket_service.dart';
 import '../widgets/custom_widgets.dart';
 import '../utils/app_utils.dart';
 
@@ -13,9 +11,9 @@ class CreateTicketScreen extends StatefulWidget {
   final User user;
 
   const CreateTicketScreen({
-    Key? key,
+    super.key,
     required this.user,
-  }) : super(key: key);
+  });
 
   @override
   State<CreateTicketScreen> createState() => _CreateTicketScreenState();
@@ -26,9 +24,12 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _imagePicker = ImagePicker();
-  
+  final _ticketService = SupabaseTicketService();
+
   bool _isLoading = false;
-  List<File> _selectedImages = [];
+  // Simpan bytes langsung (bukan File) -> preview instant, gak ada path invalid
+  final List<Uint8List> _selectedImageBytes = [];
+  final List<String> _selectedImageNames = [];
 
   @override
   void dispose() {
@@ -37,165 +38,92 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
     super.dispose();
   }
 
-  Future<void> _pickImageFromGallery() async {
+  Future<void> _addImageFromSource(ImageSource source) async {
     try {
-      final pickedFile = await _imagePicker.pickImage(
-        source: ImageSource.gallery,
+      final XFile? picked = await _imagePicker.pickImage(
+        source: source,
         imageQuality: 80,
       );
-      
-      if (pickedFile != null) {
-        setState(() {
-          _selectedImages.add(File(pickedFile.path));
-        });
-      }
+      if (picked == null) return;
+
+      final Uint8List bytes = await picked.readAsBytes();
+      setState(() {
+        _selectedImageBytes.add(bytes);
+        _selectedImageNames.add(picked.name);
+      });
     } catch (e) {
-      AppUtils.showSnackBar(
-        context,
-        'Gagal memilih gambar',
-        isError: true,
-      );
+      if (mounted) {
+        AppUtils.showSnackBar(
+          context,
+          source == ImageSource.camera
+              ? 'Kamera tidak tersedia'
+              : 'Gagal memilih gambar',
+          isError: true,
+        );
+        if (source == ImageSource.camera) {
+          _addImageFromSource(ImageSource.gallery);
+        }
+      }
     }
   }
 
+  Future<void> _pickImageFromGallery() async {
+    await _addImageFromSource(ImageSource.gallery);
+  }
+
   Future<void> _captureImageFromCamera() async {
-    try {
-      // Try to capture from camera
-      final pickedFile = await _imagePicker.pickImage(
-        source: ImageSource.camera,
-        imageQuality: 80,
-      );
-      
-      if (pickedFile != null) {
-        setState(() {
-          _selectedImages.add(File(pickedFile.path));
-        });
-        if (mounted) {
-          AppUtils.showSnackBar(
-            context,
-            'Foto berhasil diambil',
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        // If camera access fails, try gallery as fallback
-        AppUtils.showSnackBar(
-          context,
-          'Kamera tidak tersedia. Menggunakan galeri...',
-        );
-        // Automatically open gallery
-        await _pickImageFromGallery();
-      }
-    }
+    await _addImageFromSource(ImageSource.camera);
   }
 
   void _removeImage(int index) {
     setState(() {
-      _selectedImages.removeAt(index);
+      _selectedImageBytes.removeAt(index);
+      if (index < _selectedImageNames.length) {
+        _selectedImageNames.removeAt(index);
+      }
     });
   }
 
-  Widget _buildImageWidget(int index) {
-    try {
-      if (kIsWeb) {
-        // For web, we need to use a different approach
-        // Since File.readAsBytes() works on web with dart:html
-        return FutureBuilder<Uint8List>(
-          future: _selectedImages[index].readAsBytes(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.done) {
-              if (snapshot.hasData) {
-                return Image.memory(
-                  snapshot.data!,
-                  fit: BoxFit.cover,
-                );
-              } else {
-                return _buildErrorWidget();
-              }
-            }
-            return const Center(
-              child: CircularProgressIndicator(strokeWidth: 2),
-            );
-          },
-        );
-      } else {
-        // For native (Android, iOS)
-        return Image.file(
-          _selectedImages[index],
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) {
-            return _buildErrorWidget();
-          },
-        );
-      }
-    } catch (e) {
-      return _buildErrorWidget();
-    }
-  }
-
-  Widget _buildErrorWidget() {
-    return Container(
-      color: Colors.grey[200],
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.broken_image,
-              color: Colors.grey,
-              size: 32,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Error',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: Colors.grey),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> _handleCreateTicket() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
 
     setState(() {
       _isLoading = true;
     });
 
     try {
-      final result = await TicketService.createTicket(
+      // Kirim sebagai bytes (bukan File) -> tidak ada path sandbox issue
+      final attachments = _selectedImageBytes.asMap().entries.map((e) {
+        return <String, dynamic>{
+          'bytes': e.value,
+          'name': _selectedImageNames.length > e.key
+              ? _selectedImageNames[e.key]
+              : 'image_${e.key + 1}.png',
+          'mime': 'image/png',
+        };
+      }).toList();
+
+      final result = await _ticketService.createTicket(
         title: _titleController.text.trim(),
         description: _descriptionController.text.trim(),
-        priority: TicketPriority.medium,
         createdById: widget.user.id,
-        attachments: _selectedImages,
+        createdByName: widget.user.name,
+        attachments: attachments.isNotEmpty ? attachments : null,
       );
 
       if (mounted) {
         if (result['success']) {
           AppUtils.showSnackBar(context, 'Tiket berhasil dibuat');
-          Navigator.of(context).pop();
+          Navigator.of(context).pop(true);
         } else {
-          AppUtils.showSnackBar(
-            context,
-            result['message'],
-            isError: true,
-          );
+          AppUtils.showSnackBar(context, result['message'], isError: true);
         }
       }
     } catch (e) {
       if (mounted) {
         AppUtils.showSnackBar(
           context,
-          'Terjadi kesalahan',
+          'Terjadi kesalahan: $e',
           isError: true,
         );
       }
@@ -205,6 +133,35 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
           _isLoading = false;
         });
       }
+    }
+  }
+
+  Widget _buildImagePreview(int index) {
+    try {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(kSmallBorderRadius),
+        child: Image.memory(
+          _selectedImageBytes[index],
+          fit: BoxFit.cover,
+          errorBuilder: (c, e, s) => Container(
+            color: Colors.grey[200],
+            child: const Center(
+              child: Icon(
+                Icons.broken_image,
+                color: Colors.grey,
+                size: 32,
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      return Container(
+        color: Colors.grey[200],
+        child: const Center(
+          child: Icon(Icons.broken_image, color: Colors.grey, size: 32),
+        ),
+      );
     }
   }
 
@@ -228,14 +185,12 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
                   padding: const EdgeInsets.all(kDefaultPadding),
                   child: Row(
                     children: [
-                      const Icon(
-                        Icons.info_outline,
-                        color: kPrimaryColor,
-                      ),
+                      const Icon(Icons.info_outline, color: kPrimaryColor),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Jelaskan masalah Anda secara detail agar dapat diselesaikan dengan cepat',
+                          'Setelah dibuat, status tiket otomatis "Buka". '
+                          'Admin akan menugaskan tiket ke Helpdesk.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ),
@@ -303,60 +258,49 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
                   ),
                 ],
               ),
-              if (_selectedImages.isNotEmpty) ...[
+              if (_selectedImageBytes.isNotEmpty) ...[
                 const SizedBox(height: kDefaultPadding),
                 Text(
-                  'Gambar Terpilih (${_selectedImages.length})',
+                  'Gambar Terpilih (${_selectedImageBytes.length})',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 const SizedBox(height: kSmallPadding),
                 GridView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 3,
                     crossAxisSpacing: kSmallPadding,
                     mainAxisSpacing: kSmallPadding,
                     childAspectRatio: 1.0,
                   ),
-                  itemCount: _selectedImages.length,
+                  itemCount: _selectedImageBytes.length,
                   itemBuilder: (context, index) {
-                    return ClipRRect(
-                      borderRadius: BorderRadius.circular(kSmallBorderRadius),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Container(
-                            color: Colors.grey[300],
-                            child: _buildImageWidget(index),
-                          ),
-                          Positioned(
-                            top: 4,
-                            right: 4,
-                            child: GestureDetector(
-                              onTap: () => _removeImage(index),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.red,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withOpacity(0.3),
-                                      blurRadius: 4,
-                                    ),
-                                  ],
-                                ),
-                                padding: const EdgeInsets.all(6),
-                                child: const Icon(
-                                  Icons.close,
-                                  color: Colors.white,
-                                  size: 18,
-                                ),
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _buildImagePreview(index),
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: GestureDetector(
+                            onTap: () => _removeImage(index),
+                            child: Container(
+                              decoration: const BoxDecoration(
+                                color: Colors.red,
+                                shape: BoxShape.circle,
+                              ),
+                              padding: const EdgeInsets.all(6),
+                              child: const Icon(
+                                Icons.close,
+                                color: Colors.white,
+                                size: 18,
                               ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -365,7 +309,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
               SizedBox(
                 width: double.infinity,
                 child: CustomButton(
-                  text: 'Buat Tiket',
+                  text: 'Simpan Tiket',
                   onPressed: _handleCreateTicket,
                   isLoading: _isLoading,
                 ),

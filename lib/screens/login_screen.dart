@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import '../utils/constants.dart';
+import '../models/models.dart';
 import '../widgets/custom_widgets.dart';
-import '../services/auth_service.dart';
+import '../services/supabase_auth_service.dart';
 import '../utils/app_utils.dart';
 import 'register_screen.dart';
 import 'reset_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({Key? key}) : super(key: key);
+  const LoginScreen({super.key});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -15,13 +16,14 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _usernameController = TextEditingController();
+  final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _authService = SupabaseAuthService();
   bool _isLoading = false;
 
   @override
   void dispose() {
-    _usernameController.dispose();
+    _identifierController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -36,23 +38,28 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      final result = await AuthService.login(
-        username: _usernameController.text.trim(),
+      final result = await _authService.signIn(
+        identifier: _identifierController.text.trim(),
         password: _passwordController.text,
       );
 
       if (mounted) {
         if (result['success']) {
           final user = result['user'];
-          // Navigate based on user role
-          if (user.role.toString().contains('user')) {
+          final role = user.userRole;
+          if (role == UserRole.admin) {
             Navigator.of(context).pushReplacementNamed(
-              '/user-dashboard',
+              '/admin-home',
+              arguments: user,
+            );
+          } else if (role == UserRole.helpdesk) {
+            Navigator.of(context).pushReplacementNamed(
+              '/helpdesk-home',
               arguments: user,
             );
           } else {
             Navigator.of(context).pushReplacementNamed(
-              '/admin-dashboard',
+              '/user-home',
               arguments: user,
             );
           }
@@ -124,12 +131,12 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   children: [
                     CustomTextField(
-                      label: 'Username',
-                      hint: 'Masukkan username',
-                      controller: _usernameController,
+                      label: 'Email atau Username',
+                      hint: 'Masukkan email atau username',
+                      controller: _identifierController,
                       validator: (value) {
                         if (value == null || value.isEmpty) {
-                          return 'Username tidak boleh kosong';
+                          return 'Email/Username tidak boleh kosong';
                         }
                         return null;
                       },
@@ -214,7 +221,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Demo Credentials:',
+                      'Petunjuk Login',
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         color: kPrimaryColor,
                         fontWeight: FontWeight.bold,
@@ -222,15 +229,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Admin: admin / admin123',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    Text(
-                      'Helpdesk: johnhd / john123',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    Text(
-                      'User: budi / budi123',
+                      'Gunakan email yang didaftarkan. Hubungi admin untuk mengatur role Anda (user / helpdesk / admin).',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],

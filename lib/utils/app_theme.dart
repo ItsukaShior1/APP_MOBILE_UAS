@@ -161,12 +161,12 @@ class AppTheme {
         fontWeight: FontWeight.w400,
       ),
       bodyMedium: TextStyle(
-        color: kDarkTextColor.withOpacity(0.7),
+        color: kDarkTextColor.withValues(alpha: 0.7),
         fontSize: 14,
         fontWeight: FontWeight.w400,
       ),
       labelSmall: TextStyle(
-        color: kDarkTextColor.withOpacity(0.6),
+        color: kDarkTextColor.withValues(alpha: 0.6),
         fontSize: 12,
         fontWeight: FontWeight.w400,
       ),
@@ -212,7 +212,7 @@ class AppTheme {
         borderRadius: BorderRadius.circular(kDefaultBorderRadius),
         borderSide: const BorderSide(color: kErrorColor, width: 2),
       ),
-      hintStyle: TextStyle(color: kDarkTextColor.withOpacity(0.5)),
+      hintStyle: TextStyle(color: kDarkTextColor.withValues(alpha: 0.5)),
       labelStyle: const TextStyle(color: kDarkTextColor),
     ),
     cardTheme: CardThemeData(
@@ -224,7 +224,7 @@ class AppTheme {
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: kPrimaryColor.withOpacity(0.2),
+      backgroundColor: kPrimaryColor.withValues(alpha: 0.2),
       labelStyle: const TextStyle(color: kPrimaryColor),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(kSmallBorderRadius),

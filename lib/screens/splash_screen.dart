@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import '../utils/constants.dart';
-import 'login_screen.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({Key? key}) : super(key: key);
+  const SplashScreen({super.key});
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -33,7 +32,7 @@ class _SplashScreenState extends State<SplashScreen> {
             end: Alignment.bottomCenter,
             colors: [
               kPrimaryColor,
-              kPrimaryColor.withOpacity(0.8),
+              kPrimaryColor.withValues(alpha: 0.8),
             ],
           ),
         ),
@@ -66,7 +65,7 @@ class _SplashScreenState extends State<SplashScreen> {
               Text(
                 'Helpdesk Support System',
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: Colors.white.withOpacity(0.8),
+                  color: Colors.white.withValues(alpha: 0.8),
                 ),
               ),
               const SizedBox(height: 48),
@@ -75,7 +74,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 height: 40,
                 child: CircularProgressIndicator(
                   valueColor: AlwaysStoppedAnimation(
-                    Colors.white.withOpacity(0.8),
+                    Colors.white.withValues(alpha: 0.8),
                   ),
                   strokeWidth: 3,
                 ),

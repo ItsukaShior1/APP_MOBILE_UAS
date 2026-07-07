@@ -6,6 +6,38 @@ import '../models/models.dart';
 import '../utils/app_utils.dart';
 import '../main.dart';
 
+// Heuristic: detect attachment format
+//   - 'filename:base64data'  => base64 inline (legacy)
+//   - 'http://' or 'https://' or contains supabase.co => public URL
+enum _AttachmentKind { network, base64, unknown }
+
+_AttachmentKind _detectKind(String raw) {
+  final s = raw.trim();
+  if (s.startsWith('http://') || s.startsWith('https://')) {
+    return _AttachmentKind.network;
+  }
+  // Format "filename:base64data" (tanpa pemisah spasi)
+  if (s.contains(':') && !s.startsWith('/')) {
+    final parts = s.split(':');
+    if (parts.length == 2 && parts[1].length > 50) {
+      return _AttachmentKind.base64;
+    }
+  }
+  return _AttachmentKind.unknown;
+}
+
+String _safeBase64Decode(String input) {
+  return input.replaceAll(' ', '+');
+}
+
+Uint8List? _tryDecodeBase64(String s) {
+  try {
+    return base64Decode(_safeBase64Decode(s));
+  } catch (_) {
+    return null;
+  }
+}
+
 class CustomButton extends StatelessWidget {
   final String text;
   final VoidCallback onPressed;
@@ -13,12 +45,12 @@ class CustomButton extends StatelessWidget {
   final bool isOutlined;
 
   const CustomButton({
-    Key? key,
+    super.key,
     required this.text,
     required this.onPressed,
     this.isLoading = false,
     this.isOutlined = false,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -80,7 +112,7 @@ class CustomTextField extends StatefulWidget {
   final int maxLines;
 
   const CustomTextField({
-    Key? key,
+    super.key,
     required this.label,
     required this.hint,
     required this.controller,
@@ -88,7 +120,7 @@ class CustomTextField extends StatefulWidget {
     this.isPassword = false,
     this.validator,
     this.maxLines = 1,
-  }) : super(key: key);
+  });
 
   @override
   State<CustomTextField> createState() => _CustomTextFieldState();
@@ -149,12 +181,12 @@ class TicketCard extends StatelessWidget {
   final String? assignedToName;
 
   const TicketCard({
-    Key? key,
+    super.key,
     required this.ticket,
     required this.onTap,
     this.createdByName,
     this.assignedToName,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -186,7 +218,7 @@ class TicketCard extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: AppUtils.getStatusColor(ticket.status)
-                          .withOpacity(0.1),
+                          .withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(kSmallBorderRadius),
                     ),
                     child: Text(
@@ -211,18 +243,6 @@ class TicketCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Chip(
-                    label: Text(
-                      AppUtils.getPriorityLabel(ticket.priority),
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                    backgroundColor:
-                        AppUtils.getPriorityColor(ticket.priority).withOpacity(0.1),
-                    labelStyle: TextStyle(
-                      color: AppUtils.getPriorityColor(ticket.priority),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
                   Text(
                     AppUtils.formatDate(ticket.createdAt),
                     style: Theme.of(context).textTheme.labelSmall,
@@ -244,12 +264,12 @@ class StatisticCard extends StatelessWidget {
   final IconData icon;
 
   const StatisticCard({
-    Key? key,
+    super.key,
     required this.label,
     required this.value,
     required this.color,
     required this.icon,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -278,12 +298,12 @@ class StatisticCard extends StatelessWidget {
 }
 
 class CommentItem extends StatelessWidget {
-  final Comment comment;
+  final TicketComment comment;
 
   const CommentItem({
-    Key? key,
+    super.key,
     required this.comment,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -311,7 +331,7 @@ class CommentItem extends StatelessWidget {
             decoration: BoxDecoration(
               color: Theme.of(context).brightness == Brightness.light
                   ? kPrimaryLightColor
-                  : kPrimaryColor.withOpacity(0.1),
+                  : kPrimaryColor.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(kSmallBorderRadius),
             ),
             child: Text(
@@ -329,9 +349,9 @@ class LoadingWidget extends StatelessWidget {
   final String message;
 
   const LoadingWidget({
-    Key? key,
+    super.key,
     this.message = 'Loading...',
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -354,11 +374,11 @@ class EmptyStateWidget extends StatelessWidget {
   final VoidCallback? onRetry;
 
   const EmptyStateWidget({
-    Key? key,
+    super.key,
     required this.message,
     this.icon = Icons.inbox,
     this.onRetry,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -391,7 +411,7 @@ class EmptyStateWidget extends StatelessWidget {
 }
 
 class ThemeToggleButton extends StatelessWidget {
-  const ThemeToggleButton({Key? key}) : super(key: key);
+  const ThemeToggleButton({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -419,9 +439,9 @@ class AttachmentViewer extends StatelessWidget {
   final List<String>? attachments;
 
   const AttachmentViewer({
-    Key? key,
+    super.key,
     this.attachments,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -449,52 +469,78 @@ class AttachmentViewer extends StatelessWidget {
           itemCount: attachments!.length,
           itemBuilder: (context, index) {
             final attachment = attachments![index];
-            
-            try {
-              // Parse "filename:base64data" format
-              final parts = attachment.split(':');
-              if (parts.length == 2) {
-                final fileName = parts[0];
-                final base64String = parts[1];
-                final Uint8List imageBytes = base64Decode(base64String);
+            final kind = _detectKind(attachment);
 
-                return GestureDetector(
-                  onTap: () {
-                    _showImagePreview(context, imageBytes, fileName);
-                  },
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(kSmallBorderRadius),
-                      image: DecorationImage(
-                        image: MemoryImage(imageBytes),
-                        fit: BoxFit.cover,
-                      ),
-                      border: Border.all(
-                        color: kBorderColor,
-                        width: 1,
+            if (kind == _AttachmentKind.network) {
+              final url = attachment;
+              return GestureDetector(
+                onTap: () => _showNetworkPreview(context, url),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(kSmallBorderRadius),
+                  child: Image.network(
+                    url,
+                    fit: BoxFit.cover,
+                    loadingBuilder: (c, child, p) => p == null
+                        ? child
+                        : Container(
+                            color: Colors.grey[200],
+                            child: const Center(
+                              child: SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            ),
+                          ),
+                    errorBuilder: (c, e, s) => Container(
+                      color: Colors.grey[200],
+                      child: const Center(
+                        child: Icon(Icons.broken_image,
+                            color: Colors.grey, size: 24),
                       ),
                     ),
                   ),
-                );
+                ),
+              );
+            }
+
+            if (kind == _AttachmentKind.base64) {
+              final parts = attachment.split(':');
+              if (parts.length == 2) {
+                final fileName = parts[0];
+                final bytes = _tryDecodeBase64(parts[1]);
+                if (bytes != null) {
+                  return GestureDetector(
+                    onTap: () => _showBytesPreview(context, bytes, fileName),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(kSmallBorderRadius),
+                      child: Image.memory(
+                        bytes,
+                        fit: BoxFit.cover,
+                        errorBuilder: (c, e, s) => Container(
+                          color: Colors.grey[200],
+                          child: const Center(
+                            child: Icon(Icons.broken_image,
+                                color: Colors.grey, size: 24),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }
               }
-            } catch (e) {
-              // Error parsing attachment
             }
 
             return Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(kSmallBorderRadius),
                 color: kPrimaryLightColor,
-                border: Border.all(
-                  color: kBorderColor,
-                  width: 1,
-                ),
+                border: Border.all(color: kBorderColor, width: 1),
               ),
               child: const Center(
-                child: Icon(
-                  Icons.image_not_supported,
-                  color: kPrimaryColor,
-                ),
+                child: Icon(Icons.image_not_supported, color: kPrimaryColor),
               ),
             );
           },
@@ -503,7 +549,11 @@ class AttachmentViewer extends StatelessWidget {
     );
   }
 
-  void _showImagePreview(BuildContext context, Uint8List imageBytes, String fileName) {
+  void _showBytesPreview(
+    BuildContext context,
+    Uint8List imageBytes,
+    String fileName,
+  ) {
     showDialog(
       context: context,
       builder: (context) => Dialog(
@@ -514,8 +564,35 @@ class AttachmentViewer extends StatelessWidget {
               title: Text(fileName),
               automaticallyImplyLeading: true,
             ),
-            Expanded(
+            InteractiveViewer(
               child: Image.memory(imageBytes, fit: BoxFit.contain),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showNetworkPreview(BuildContext context, String url) {
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppBar(
+              title: const Text('Lampiran'),
+              automaticallyImplyLeading: true,
+            ),
+            InteractiveViewer(
+              child: Image.network(
+                url,
+                fit: BoxFit.contain,
+                errorBuilder: (c, e, s) => Container(
+                  padding: const EdgeInsets.all(32),
+                  child: const Text('Gagal memuat gambar'),
+                ),
+              ),
             ),
           ],
         ),

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import '../utils/constants.dart';
 import '../models/models.dart';
-import '../services/ticket_service.dart';
-import '../services/auth_service.dart';
+import '../services/supabase_ticket_service.dart';
+import '../services/supabase_auth_service.dart';
 import '../widgets/custom_widgets.dart';
 import '../utils/app_utils.dart';
 
@@ -11,10 +11,10 @@ class AdminTicketDetailScreen extends StatefulWidget {
   final User user;
 
   const AdminTicketDetailScreen({
-    Key? key,
+    super.key,
     required this.ticket,
     required this.user,
-  }) : super(key: key);
+  });
 
   @override
   State<AdminTicketDetailScreen> createState() =>
@@ -23,85 +23,123 @@ class AdminTicketDetailScreen extends StatefulWidget {
 
 class _AdminTicketDetailScreenState extends State<AdminTicketDetailScreen> {
   late Ticket _currentTicket;
-  late Future<Ticket?> _ticketFuture;
   final _commentController = TextEditingController();
+  final _ticketService = SupabaseTicketService();
+  final _authService = SupabaseAuthService();
   bool _isAddingComment = false;
+  bool _isLoading = false;
+  List<TicketComment> _comments = [];
+  List<User> _helpdeskUsers = [];
   String? _selectedHelpdeskId;
-  late List<User> _helpdeskUsers;
 
   @override
   void initState() {
     super.initState();
     _currentTicket = widget.ticket;
-    _helpdeskUsers = AuthService.getHelpdeskUsers();
     _selectedHelpdeskId = _currentTicket.assignedTo;
-    _loadTicket();
+    _loadData();
   }
 
-  void _loadTicket() {
-    _ticketFuture = TicketService.getTicketById(_currentTicket.id);
-  }
-
-  Future<void> _updateStatus(TicketStatus newStatus) async {
-    final result = await TicketService.updateTicketStatus(
-      ticketId: _currentTicket.id,
-      newStatus: newStatus,
-      autoAssignTo:
-          _currentTicket.assignedTo == null &&
-              (widget.user.role == UserRole.helpdesk ||
-                  widget.user.role == UserRole.admin)
-          ? widget.user.id
-          : null,
-    );
-
+  Future<void> _loadData() async {
+    setState(() => _isLoading = true);
+    final ticket = await _ticketService.getTicketById(_currentTicket.id);
+    final comments = await _ticketService.getComments(_currentTicket.id);
+    final helpdesks = await _authService.getHelpdeskUsers();
     if (mounted) {
-      if (result['success']) {
-        AppUtils.showSnackBar(context, 'Status tiket berhasil diupdate');
-        _loadTicket();
-        setState(() {});
-      } else {
-        AppUtils.showSnackBar(context, result['message'], isError: true);
-      }
+      setState(() {
+        if (ticket != null) _currentTicket = ticket;
+        _comments = comments;
+        _helpdeskUsers = helpdesks;
+        _isLoading = false;
+      });
     }
   }
 
-  Future<void> _updatePriority(TicketPriority newPriority) async {
-    final result = await TicketService.updateTicketPriority(
-      ticketId: _currentTicket.id,
-      newPriority: newPriority,
-    );
-
-    if (mounted) {
-      if (result['success']) {
-        AppUtils.showSnackBar(context, 'Prioritas tiket berhasil diupdate');
-        _loadTicket();
-        setState(() {});
-      } else {
-        AppUtils.showSnackBar(context, result['message'], isError: true);
-      }
-    }
-  }
-
-  Future<void> _assignTicket() async {
+  Future<void> _assignToHelpdesk() async {
     if (_selectedHelpdeskId == null) {
-      AppUtils.showSnackBar(
-        context,
-        'Pilih helpdesk terlebih dahulu',
-        isError: true,
-      );
+      AppUtils.showSnackBar(context, 'Pilih helpdesk terlebih dahulu',
+          isError: true);
       return;
     }
 
-    final result = await TicketService.assignTicket(
+    final helpdesk = _helpdeskUsers.firstWhere(
+      (h) => h.id == _selectedHelpdeskId,
+      orElse: () => User(
+        id: '',
+        name: 'Unknown',
+        email: '',
+        username: '',
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    final result = await _ticketService.assignTicket(
       ticketId: _currentTicket.id,
       helpdeskId: _selectedHelpdeskId!,
+      helpdeskName: helpdesk.name,
+      actorId: widget.user.id,
+      actorName: widget.user.name,
     );
 
     if (mounted) {
       if (result['success']) {
-        AppUtils.showSnackBar(context, 'Tiket berhasil di-assign');
-        _loadTicket();
-        setState(() {});
+        AppUtils.showSnackBar(context, result['message']);
+        Navigator.of(context).pop();
+      } else {
+        AppUtils.showSnackBar(context, result['message'], isError: true);
+      }
+    }
+  }
+
+  Future<void> _startWorking() async {
+    final result = await _ticketService.startWorking(
+      ticketId: _currentTicket.id,
+      actorId: widget.user.id,
+      actorName: widget.user.name,
+    );
+
+    if (mounted) {
+      if (result['success']) {
+        AppUtils.showSnackBar(context, 'Status diubah menjadi Dikerjakan');
+        Navigator.of(context).pop();
+      } else {
+        AppUtils.showSnackBar(context, result['message'], isError: true);
+      }
+    }
+  }
+
+  Future<void> _finishTicket() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Selesaikan Tiket'),
+        content: const Text(
+            'Tandai tiket ini sebagai selesai? Status akan berubah menjadi Selesai/Closed.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+            child: const Text('Selesaikan'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    final result = await _ticketService.finishTicket(
+      ticketId: _currentTicket.id,
+      actorId: widget.user.id,
+      actorName: widget.user.name,
+    );
+
+    if (mounted) {
+      if (result['success']) {
+        AppUtils.showSnackBar(context, 'Tiket berhasil diselesaikan');
         Navigator.of(context).pop();
       } else {
         AppUtils.showSnackBar(context, result['message'], isError: true);
@@ -111,20 +149,15 @@ class _AdminTicketDetailScreenState extends State<AdminTicketDetailScreen> {
 
   Future<void> _addComment() async {
     if (_commentController.text.trim().isEmpty) {
-      AppUtils.showSnackBar(
-        context,
-        'Komentar tidak boleh kosong',
-        isError: true,
-      );
+      AppUtils.showSnackBar(context, 'Komentar tidak boleh kosong',
+          isError: true);
       return;
     }
 
-    setState(() {
-      _isAddingComment = true;
-    });
+    setState(() => _isAddingComment = true);
 
     try {
-      final result = await TicketService.addComment(
+      final result = await _ticketService.addComment(
         ticketId: _currentTicket.id,
         userId: widget.user.id,
         userName: widget.user.name,
@@ -134,8 +167,12 @@ class _AdminTicketDetailScreenState extends State<AdminTicketDetailScreen> {
       if (mounted) {
         if (result['success']) {
           _commentController.clear();
-          _loadTicket();
-          setState(() {});
+          await _ticketService.notifyCommentAdded(
+            ticketId: _currentTicket.id,
+            commentUserId: widget.user.id,
+            commentUserName: widget.user.name,
+          );
+          _loadData();
           AppUtils.showSnackBar(context, 'Komentar berhasil ditambahkan');
         } else {
           AppUtils.showSnackBar(context, result['message'], isError: true);
@@ -147,9 +184,7 @@ class _AdminTicketDetailScreenState extends State<AdminTicketDetailScreen> {
       }
     } finally {
       if (mounted) {
-        setState(() {
-          _isAddingComment = false;
-        });
+        setState(() => _isAddingComment = false);
       }
     }
   }
@@ -157,38 +192,59 @@ class _AdminTicketDetailScreenState extends State<AdminTicketDetailScreen> {
   void _showAssignDialog() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Assign Tiket'),
-        content: DropdownButton<String>(
-          isExpanded: true,
-          value: _selectedHelpdeskId,
-          items: [
-            const DropdownMenuItem(
-              value: null,
-              child: Text('Pilih Helpdesk...'),
-            ),
-            ..._helpdeskUsers.map((helpdesk) {
-              return DropdownMenuItem(
-                value: helpdesk.id,
-                child: Text(helpdesk.name),
-              );
-            }).toList(),
-          ],
-          onChanged: (value) {
-            setState(() {
-              _selectedHelpdeskId = value;
-            });
-            Navigator.of(context).pop();
-            _showAssignDialog();
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Batal'),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Tugaskan ke Helpdesk'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Pilih helpdesk yang akan menangani tiket ini. Status akan otomatis berubah menjadi "Ditugaskan".',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _selectedHelpdeskId,
+                decoration: InputDecoration(
+                  labelText: 'Pilih Helpdesk',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                items: [
+                  const DropdownMenuItem(
+                    value: null,
+                    child: Text('-- Pilih --'),
+                  ),
+                  ..._helpdeskUsers.map((h) => DropdownMenuItem(
+                        value: h.id,
+                        child: Text('${h.name} (${h.department ?? '-'})'),
+                      )),
+                ],
+                onChanged: (value) {
+                  setDialogState(() {
+                    _selectedHelpdeskId = value;
+                  });
+                },
+              ),
+            ],
           ),
-          ElevatedButton(onPressed: _assignTicket, child: const Text('Assign')),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                _assignToHelpdesk();
+              },
+              child: const Text('Tugaskan'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -199,450 +255,484 @@ class _AdminTicketDetailScreenState extends State<AdminTicketDetailScreen> {
     super.dispose();
   }
 
+  Widget _buildActionButtons() {
+    // Admin: only Assign (when status is open)
+    if (widget.user.userRole == UserRole.admin) {
+      if (_currentTicket.status == TicketStatus.open) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: kDefaultPadding),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _showAssignDialog,
+              icon: const Icon(Icons.assignment_ind),
+              label: const Text('Tugaskan ke Helpdesk'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.deepPurple,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+          ),
+        );
+      }
+      return const SizedBox.shrink();
+    }
+
+    // Helpdesk: action buttons based on status
+    if (widget.user.userRole == UserRole.helpdesk) {
+      if (_currentTicket.status == TicketStatus.assigned) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: kDefaultPadding),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _startWorking,
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Mulai Kerjakan'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+          ),
+        );
+      }
+      if (_currentTicket.status == TicketStatus.inProgress) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: kDefaultPadding),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _finishTicket,
+              icon: const Icon(Icons.check_circle),
+              label: const Text('Selesaikan Tiket'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+          ),
+        );
+      }
+      return const SizedBox.shrink();
+    }
+
+    return const SizedBox.shrink();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Detail Tiket'),
         elevation: 0,
-        actions: [
-          PopupMenuButton(
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                child: const Text('Assign Tiket'),
-                onTap: _showAssignDialog,
-              ),
-            ],
-          ),
-        ],
       ),
-      body: FutureBuilder<Ticket?>(
-        future: _ticketFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const LoadingWidget();
-          }
+      body: _isLoading
+          ? const LoadingWidget()
+          : SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Header Card
+                  Card(
+                    margin: const EdgeInsets.all(kDefaultPadding),
+                    child: Padding(
+                      padding: const EdgeInsets.all(kDefaultPadding),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _currentTicket.title,
+                                  style:
+                                      Theme.of(context).textTheme.titleLarge,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppUtils.getStatusColor(
+                                          _currentTicket.status)
+                                      .withValues(alpha: 0.1),
+                                  borderRadius:
+                                      BorderRadius.circular(kSmallBorderRadius),
+                                ),
+                                child: Text(
+                                  AppUtils.getStatusLabel(
+                                      _currentTicket.status),
+                                  style: TextStyle(
+                                    color: AppUtils.getStatusColor(
+                                        _currentTicket.status),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Text(
+                                'ID: ${_currentTicket.id.substring(0, 8)}',
+                                style:
+                                    Theme.of(context).textTheme.labelSmall,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Dibuat',
+                                    style:
+                                        Theme.of(context).textTheme.labelSmall,
+                                  ),
+                                  Text(
+                                    AppUtils.formatDate(
+                                        _currentTicket.createdAt),
+                                    style:
+                                        Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ],
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    'Update',
+                                    style:
+                                        Theme.of(context).textTheme.labelSmall,
+                                  ),
+                                  Text(
+                                    _currentTicket.updatedAt != null
+                                        ? AppUtils.formatDate(
+                                            _currentTicket.updatedAt!)
+                                        : '-',
+                                    style:
+                                        Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
 
-          if (!snapshot.hasData) {
-            return const EmptyStateWidget(message: 'Tiket tidak ditemukan');
-          }
+                  // Workflow Action Buttons
+                  _buildActionButtons(),
+                  const SizedBox(height: kDefaultPadding),
 
-          _currentTicket = snapshot.data!;
-          final createdBy = AuthService.getUserById(_currentTicket.createdById);
-          final assignedTo = _currentTicket.assignedTo != null
-              ? AuthService.getUserById(_currentTicket.assignedTo!)
-              : null;
+                  // Description
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: kDefaultPadding),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Deskripsi',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.all(kDefaultPadding),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).brightness ==
+                                    Brightness.light
+                                ? kBackgroundColor
+                                : kDarkSurface,
+                            borderRadius:
+                                BorderRadius.circular(kSmallBorderRadius),
+                            border: Border.all(color: kBorderColor),
+                          ),
+                          child: Text(
+                            _currentTicket.description,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: kDefaultPadding),
 
-          return SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header Card
-                Card(
-                  margin: const EdgeInsets.all(kDefaultPadding),
-                  child: Padding(
-                    padding: const EdgeInsets.all(kDefaultPadding),
+                  // Assignment Info
+                  AttachmentViewer(attachments: _currentTicket.attachments),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: kDefaultPadding),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Helpdesk yang Menangani',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(kDefaultPadding),
+                            child: _currentTicket.assignedTo != null
+                                ? FutureBuilder<User?>(
+                                    future: _authService.getUserById(
+                                        _currentTicket.assignedTo!),
+                                    builder: (context, snapshot) {
+                                      final hd = snapshot.data;
+                                      return Row(
+                                        children: [
+                                          Container(
+                                            width: 40,
+                                            height: 40,
+                                            decoration: BoxDecoration(
+                                              color: kPrimaryColor,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: const Icon(Icons.person,
+                                                color: Colors.white),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  hd?.name ?? 'Memuat...',
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .bodyMedium,
+                                                ),
+                                                Text(
+                                                  hd?.email ?? '',
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelSmall,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    },
+                                  )
+                                : Center(
+                                    child: Text(
+                                      'Belum ditugaskan',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // History timeline
+                  if (_currentTicket.history.isNotEmpty) ...[
+                    const SizedBox(height: kDefaultPadding),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: kDefaultPadding),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Riwayat Tiket',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 12),
+                          ..._currentTicket.history.map((h) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      width: 12,
+                                      height: 12,
+                                      margin: const EdgeInsets.only(top: 6),
+                                      decoration: BoxDecoration(
+                                        color: AppUtils.getStatusColor(
+                                            TicketStatusX.fromString(h.status)),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            AppUtils.getStatusLabel(
+                                                TicketStatusX.fromString(
+                                                    h.status)),
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleSmall,
+                                          ),
+                                          if (h.note != null)
+                                            Text(
+                                              h.note!,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall,
+                                            ),
+                                          Text(
+                                            AppUtils.formatDateTime(h.createdAt),
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  // Comments
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: kDefaultPadding),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Expanded(
-                              child: Text(
-                                _currentTicket.title,
-                                style: Theme.of(context).textTheme.titleLarge,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppUtils.getStatusColor(
-                                  _currentTicket.status,
-                                ).withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(
-                                  kSmallBorderRadius,
-                                ),
-                              ),
-                              child: Text(
-                                AppUtils.getStatusLabel(_currentTicket.status),
-                                style: TextStyle(
-                                  color: AppUtils.getStatusColor(
-                                    _currentTicket.status,
-                                  ),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Chip(
-                              label: Text(
-                                AppUtils.getPriorityLabel(
-                                  _currentTicket.priority,
-                                ),
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              backgroundColor: AppUtils.getPriorityColor(
-                                _currentTicket.priority,
-                              ).withOpacity(0.1),
-                              labelStyle: TextStyle(
-                                color: AppUtils.getPriorityColor(
-                                  _currentTicket.priority,
-                                ),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
                             Text(
-                              'ID: ${_currentTicket.id}',
-                              style: Theme.of(context).textTheme.labelSmall,
+                              'Komentar',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            Text(
+                              '${_comments.length}',
+                              style: Theme.of(context).textTheme.bodyMedium,
                             ),
                           ],
                         ),
                         const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Dibuat oleh',
-                                  style: Theme.of(context).textTheme.labelSmall,
-                                ),
-                                Text(
-                                  createdBy?.name ?? '-',
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
-                              ],
+                        if (_comments.isEmpty)
+                          Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(kDefaultPadding),
+                              child: Text(
+                                'Belum ada komentar',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
                             ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  'Tanggal',
-                                  style: Theme.of(context).textTheme.labelSmall,
-                                ),
-                                Text(
-                                  AppUtils.formatDate(_currentTicket.createdAt),
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
-                              ],
+                          )
+                        else
+                          ..._comments.map((c) => _CommentBubble(comment: c)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: kDefaultPadding),
+
+                  // Comment input
+                  Padding(
+                    padding: const EdgeInsets.all(kDefaultPadding),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Tambah Komentar',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _commentController,
+                          maxLines: 3,
+                          decoration: InputDecoration(
+                            hintText: 'Tulis komentar Anda...',
+                            border: OutlineInputBorder(
+                              borderRadius:
+                                  BorderRadius.circular(kSmallBorderRadius),
                             ),
-                          ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: CustomButton(
+                            text: 'Kirim Komentar',
+                            onPressed: _addComment,
+                            isLoading: _isAddingComment,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                ),
-
-                // Status Management
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: kDefaultPadding,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Ubah Status',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: TicketStatus.values.map((status) {
-                            final isSelected = _currentTicket.status == status;
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: isSelected
-                                      ? AppUtils.getStatusColor(status)
-                                      : Colors.transparent,
-                                  foregroundColor: isSelected
-                                      ? Colors.white
-                                      : kTextLightColor,
-                                  side: BorderSide(
-                                    color: AppUtils.getStatusColor(status),
-                                  ),
-                                ),
-                                onPressed: () {
-                                  _updateStatus(status);
-                                },
-                                child: Text(AppUtils.getStatusLabel(status)),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: kDefaultPadding),
-
-                // Priority Management
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: kDefaultPadding,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Ubah Prioritas',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: TicketPriority.values.map((priority) {
-                            final isSelected =
-                                _currentTicket.priority == priority;
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: isSelected
-                                      ? AppUtils.getPriorityColor(priority)
-                                      : Colors.transparent,
-                                  foregroundColor: isSelected
-                                      ? Colors.white
-                                      : kTextLightColor,
-                                  side: BorderSide(
-                                    color: AppUtils.getPriorityColor(priority),
-                                  ),
-                                ),
-                                onPressed: () {
-                                  _updatePriority(priority);
-                                },
-                                child: Text(
-                                  AppUtils.getPriorityLabel(priority),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: kDefaultPadding),
-
-                // Description
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: kDefaultPadding,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Deskripsi',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.all(kDefaultPadding),
-                        decoration: BoxDecoration(
-                          color:
-                              Theme.of(context).brightness == Brightness.light
-                              ? kBackgroundColor
-                              : kDarkSurface,
-                          borderRadius: BorderRadius.circular(
-                            kSmallBorderRadius,
-                          ),
-                          border: Border.all(color: kBorderColor),
-                        ),
-                        child: Text(
-                          _currentTicket.description,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: kDefaultPadding),
-
-                // Assignment Info
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: kDefaultPadding,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Ditangani oleh',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      if (assignedTo != null)
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(kDefaultPadding),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                    color: kPrimaryColor,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Icon(
-                                    Icons.person,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        assignedTo!.name,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodyMedium,
-                                      ),
-                                      Text(
-                                        assignedTo!.email,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.labelSmall,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      else
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(kDefaultPadding),
-                            child: Center(
-                              child: Text(
-                                'Tiket belum di-assign',
-                                style: Theme.of(context).textTheme.bodyMedium,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: kDefaultPadding),
-
-                // Attachments Section
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: kDefaultPadding,
-                  ),
-                  child: AttachmentViewer(
-                    attachments: _currentTicket.attachments,
-                  ),
-                ),
-
-                // Comments Section
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: kDefaultPadding,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Komentar',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          Text(
-                            '${_currentTicket.comments.length}',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      if (_currentTicket.comments.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: kDefaultPadding,
-                          ),
-                          child: Center(
-                            child: Text(
-                              'Belum ada komentar',
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
-                          ),
-                        )
-                      else
-                        Column(
-                          children: _currentTicket.comments
-                              .map((comment) => CommentItem(comment: comment))
-                              .toList(),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: kDefaultPadding),
-
-                // Comment Input
-                Padding(
-                  padding: const EdgeInsets.all(kDefaultPadding),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Tambah Komentar',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _commentController,
-                        maxLines: 4,
-                        decoration: InputDecoration(
-                          hintText: 'Tulis komentar Anda...',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(
-                              kSmallBorderRadius,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: CustomButton(
-                          text: 'Kirim Komentar',
-                          onPressed: _addComment,
-                          isLoading: _isAddingComment,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          );
-        },
+    );
+  }
+}
+
+class _CommentBubble extends StatelessWidget {
+  final TicketComment comment;
+
+  const _CommentBubble({required this.comment});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                comment.userName,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              Text(
+                AppUtils.formatDate(comment.createdAt),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(kSmallPadding),
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.light
+                  ? kPrimaryLightColor
+                  : kPrimaryColor.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(kSmallBorderRadius),
+            ),
+            child: Text(
+              comment.content,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -47,14 +47,12 @@ class AppUtils {
     switch (status) {
       case TicketStatus.open:
         return 'Buka';
+      case TicketStatus.assigned:
+        return 'Ditugaskan';
       case TicketStatus.inProgress:
-        return 'Sedang Diproses';
-      case TicketStatus.resolved:
-        return 'Terselesaikan';
+        return 'Sedang Dikerjakan';
       case TicketStatus.closed:
-        return 'Ditutup';
-      case TicketStatus.reopen:
-        return 'Dibuka Kembali';
+        return 'Selesai';
     }
   }
 
@@ -63,44 +61,20 @@ class AppUtils {
     switch (status) {
       case TicketStatus.open:
         return Colors.blue;
+      case TicketStatus.assigned:
+        return Colors.deepPurple;
       case TicketStatus.inProgress:
         return Colors.orange;
-      case TicketStatus.resolved:
-        return Colors.green;
       case TicketStatus.closed:
-        return Colors.red;
-      case TicketStatus.reopen:
-        return Colors.purple;
-    }
-  }
-
-  // Get priority label
-  static String getPriorityLabel(TicketPriority priority) {
-    switch (priority) {
-      case TicketPriority.low:
-        return 'Rendah';
-      case TicketPriority.medium:
-        return 'Sedang';
-      case TicketPriority.high:
-        return 'Tinggi';
-      case TicketPriority.critical:
-        return 'Kritis';
-    }
-  }
-
-  // Get priority color
-  static Color getPriorityColor(TicketPriority priority) {
-    switch (priority) {
-      case TicketPriority.low:
         return Colors.green;
-      case TicketPriority.medium:
-        return Colors.blue;
-      case TicketPriority.high:
-        return Colors.orange;
-      case TicketPriority.critical:
-        return Colors.red;
     }
   }
+
+  // Get priority label (priority sudah tidak dipakai — fallback medium)
+  static String getPriorityLabel(TicketPriority priority) => 'Standar';
+
+  // Get priority color (priority sudah tidak dipakai — fallback medium)
+  static Color getPriorityColor(TicketPriority priority) => Colors.blue;
 
   // Get role label
   static String getRoleLabel(UserRole role) {

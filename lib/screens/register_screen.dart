@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import '../utils/constants.dart';
 import '../widgets/custom_widgets.dart';
-import '../services/auth_service.dart';
+import '../services/supabase_auth_service.dart';
 import '../utils/app_utils.dart';
 
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({Key? key}) : super(key: key);
+  const RegisterScreen({super.key});
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -20,6 +20,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _confirmPasswordController = TextEditingController();
   final _phoneController = TextEditingController();
   final _departmentController = TextEditingController();
+  final _authService = SupabaseAuthService();
   bool _isLoading = false;
 
   @override
@@ -53,7 +54,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
 
     try {
-      final result = await AuthService.register(
+      final result = await _authService.signUp(
         name: _nameController.text.trim(),
         email: _emailController.text.trim(),
         username: _usernameController.text.trim(),
@@ -64,7 +65,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
       if (mounted) {
         if (result['success']) {
-          AppUtils.showSnackBar(context, 'Registrasi berhasil');
+          AppUtils.showSnackBar(context, 'Registrasi berhasil. Silakan login.');
           Navigator.of(context).pop();
         } else {
           AppUtils.showSnackBar(
@@ -199,6 +200,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     text: 'Daftar',
                     onPressed: _handleRegister,
                     isLoading: _isLoading,
+                  ),
+                ),
+                const SizedBox(height: kDefaultPadding),
+                Container(
+                  padding: const EdgeInsets.all(kSmallPadding),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.info_outline, color: Colors.amber.shade800, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Pengguna baru otomatis terdaftar sebagai User. Hubungi admin untuk perubahan role.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
