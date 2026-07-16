@@ -5,10 +5,9 @@ import '../models/models.dart';
 class SupabaseAuthService {
   final supabase.SupabaseClient _client = supabase.Supabase.instance.client;
 
-  // Get current user
+ 
   supabase.User? get currentSupabaseUser => _client.auth.currentUser;
 
-  // Get current app User
   User? get currentUser {
     final sUser = currentSupabaseUser;
     if (sUser == null) return null;
@@ -44,7 +43,6 @@ class SupabaseAuthService {
     );
   }
 
-  // Sign in with username/email + password
   Future<Map<String, dynamic>> signIn({
     required String identifier,
     required String password,

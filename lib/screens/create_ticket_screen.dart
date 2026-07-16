@@ -27,7 +27,6 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
   final _ticketService = SupabaseTicketService();
 
   bool _isLoading = false;
-  // Simpan bytes langsung (bukan File) -> preview instant, gak ada path invalid
   final List<Uint8List> _selectedImageBytes = [];
   final List<String> _selectedImageNames = [];
 

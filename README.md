@@ -159,6 +159,9 @@ lib/
   main.dart           # Entry point
 ```
 
+#### Contoh Preview:
+![alt text](image.png)
+![alt text](image-1.png)
 ## Tech Stack
 
 - Flutter 3.x
